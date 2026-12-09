@@ -8,8 +8,26 @@ namespace SelfRestaurant.Gateway.Api.Infrastructure.Media;
 // AWS deployment: dish images go to one S3 bucket shared by every instance and are served
 // through a public HTTPS base URL (CloudFront). No access key in configuration: the AWS SDK
 // takes credentials from the EC2 instance role (IAM), or from the developer's AWS profile.
-public sealed record S3MediaSettings(string Bucket, string Region, Uri PublicBaseUrl)
+public sealed record S3MediaSettings(string Bucket, string Region, Uri PublicBaseUrl, Uri? ServiceUrl = null)
 {
+    // Optional S3-compatible endpoint (MinIO) for the local multi-instance rehearsal only.
+    // Absent on AWS, where the SDK resolves the regional S3 endpoint itself.
+    public static bool TryServiceUrl(string? value, out Uri? url)
+    {
+        url = null;
+        if (string.IsNullOrEmpty(value)) return true;
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var parsed)
+            || (parsed.Scheme != Uri.UriSchemeHttp && parsed.Scheme != Uri.UriSchemeHttps)
+            || !string.IsNullOrEmpty(parsed.UserInfo) || parsed.AbsolutePath != "/"
+            || !string.IsNullOrEmpty(parsed.Query) || !string.IsNullOrEmpty(parsed.Fragment)) return false;
+        url = parsed;
+        return true;
+    }
+
+    public AmazonS3Config ClientConfig() => ServiceUrl is null
+        ? new AmazonS3Config { RegionEndpoint = Amazon.RegionEndpoint.GetBySystemName(Region) }
+        : new AmazonS3Config { ServiceURL = ServiceUrl.AbsoluteUri, ForcePathStyle = true, AuthenticationRegion = Region };
+
     public static S3MediaSettings FromConfiguration(IConfiguration configuration)
     {
         var bucket = configuration["MediaStorage:S3:Bucket"] ?? "";
@@ -21,7 +39,9 @@ public sealed record S3MediaSettings(string Bucket, string Region, Uri PublicBas
             throw new InvalidOperationException("Invalid S3 media region.");
         if (!TryPublicBaseUrl(configuration["MediaStorage:S3:PublicBaseUrl"], out var publicBase))
             throw new InvalidOperationException("Invalid S3 media public base URL.");
-        return new S3MediaSettings(bucket, region, publicBase);
+        if (!TryServiceUrl(configuration["MediaStorage:S3:ServiceUrl"], out var serviceUrl))
+            throw new InvalidOperationException("Invalid S3 media service URL.");
+        return new S3MediaSettings(bucket, region, publicBase, serviceUrl);
     }
 
     // https only, host only (no path, port, credentials, query or fragment): the URL is

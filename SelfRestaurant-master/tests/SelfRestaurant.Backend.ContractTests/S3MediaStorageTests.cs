@@ -93,6 +93,37 @@ public sealed class S3MediaStorageTests
         var settings = S3MediaSettings.FromConfiguration(config);
         Assert.Equal("viettable-media-123", settings.Bucket);
         Assert.Equal("https://d111111abcdef8.cloudfront.net/", settings.PublicBaseUrl.AbsoluteUri);
+        Assert.Null(settings.ServiceUrl);
+        Assert.Equal("ap-southeast-1", settings.ClientConfig().RegionEndpoint.SystemName);
+    }
+
+    [Fact]
+    public void Local_S3_compatible_endpoint_uses_path_style()
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MediaStorage:S3:Bucket"] = "viettable-media", ["MediaStorage:S3:Region"] = "ap-southeast-1",
+            ["MediaStorage:S3:PublicBaseUrl"] = "https://media.example.com",
+            ["MediaStorage:S3:ServiceUrl"] = "http://minio:9000"
+        }).Build();
+        var client = S3MediaSettings.FromConfiguration(config).ClientConfig();
+        Assert.True(client.ForcePathStyle);
+        Assert.Equal("http://minio:9000/", client.ServiceURL);
+    }
+
+    [Theory]
+    [InlineData("ftp://minio:9000")]
+    [InlineData("http://user:pw@minio:9000")]
+    [InlineData("http://minio:9000/bucket")]
+    [InlineData("minio:9000")]
+    public void Invalid_service_url_fails_closed(string serviceUrl)
+    {
+        var config = new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?>
+        {
+            ["MediaStorage:S3:Bucket"] = "viettable-media", ["MediaStorage:S3:Region"] = "ap-southeast-1",
+            ["MediaStorage:S3:PublicBaseUrl"] = "https://media.example.com", ["MediaStorage:S3:ServiceUrl"] = serviceUrl
+        }).Build();
+        Assert.Throws<InvalidOperationException>(() => S3MediaSettings.FromConfiguration(config));
     }
 
     private sealed record Put(string Bucket, string Key, byte[] Bytes, string ContentType, string CacheControl);

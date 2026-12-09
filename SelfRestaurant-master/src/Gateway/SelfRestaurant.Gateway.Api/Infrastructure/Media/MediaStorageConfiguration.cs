@@ -20,8 +20,7 @@ public static class MediaStorageConfiguration
         {
             var settings = S3MediaSettings.FromConfiguration(configuration);
             services.AddSingleton(settings);
-            services.AddSingleton<Amazon.S3.IAmazonS3>(_ => new Amazon.S3.AmazonS3Client(
-                Amazon.RegionEndpoint.GetBySystemName(settings.Region)));
+            services.AddSingleton<Amazon.S3.IAmazonS3>(_ => new Amazon.S3.AmazonS3Client(settings.ClientConfig()));
             services.AddSingleton<IS3ObjectWriter, AwsS3ObjectWriter>();
             services.AddSingleton<IDishMediaStorage, S3DishMediaStorage>();
         }
