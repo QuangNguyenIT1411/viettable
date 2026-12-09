@@ -1,0 +1,48 @@
+output "route53_name_servers" {
+  description = "Add these as 4 NS records for the sub-domain at Cloudflare (DNS only, not proxied)."
+  value       = aws_route53_zone.app.name_servers
+}
+
+output "app_url" {
+  value = var.https_enabled ? "https://${var.domain_name}" : "http://${aws_lb.app.dns_name}"
+}
+
+output "alb_dns_name" {
+  value = aws_lb.app.dns_name
+}
+
+output "ecr_repository_url" {
+  value = aws_ecr_repository.app.repository_url
+}
+
+output "image_tag_parameter" {
+  value = aws_ssm_parameter.image_tag.name
+}
+
+output "media_bucket" {
+  value = aws_s3_bucket.media.bucket
+}
+
+output "media_base_url" {
+  value = "https://${aws_cloudfront_distribution.media.domain_name}"
+}
+
+output "app_secret_arn" {
+  value = aws_secretsmanager_secret.app.arn
+}
+
+output "db_secret_arn" {
+  value = aws_db_instance.main.master_user_secret[0].secret_arn
+}
+
+output "db_endpoint" {
+  value = aws_db_instance.main.address
+}
+
+output "redis_endpoint" {
+  value = aws_elasticache_replication_group.main.primary_endpoint_address
+}
+
+output "asg_name" {
+  value = aws_autoscaling_group.app.name
+}

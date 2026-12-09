@@ -1,0 +1,92 @@
+variable "project" {
+  description = "Name prefix for every resource."
+  type        = string
+  default     = "viettable"
+}
+
+variable "region" {
+  description = "AWS region (Singapore, closest to Vietnam)."
+  type        = string
+  default     = "ap-southeast-1"
+}
+
+variable "domain_name" {
+  description = "Sub-domain delegated from Cloudflare to Route 53 with NS records."
+  type        = string
+  default     = "viettable.quangwp.id.vn"
+}
+
+variable "https_enabled" {
+  description = <<-EOT
+    false on the first apply: Route 53 zone is created, ALB listens on HTTP only.
+    Add the zone's 4 NS records at Cloudflare, then apply again with true:
+    ACM certificate is validated by DNS and the ALB gets HTTPS 443 (HTTP redirects to it).
+  EOT
+  type        = bool
+  default     = false
+}
+
+variable "vpc_cidr" {
+  type    = string
+  default = "10.20.0.0/16"
+}
+
+variable "instance_type" {
+  description = "App container uses about 200 MB RAM (measured locally), so t3.micro fits."
+  type        = string
+  default     = "t3.micro"
+}
+
+variable "asg_min" {
+  type    = number
+  default = 2
+}
+
+variable "asg_max" {
+  type    = number
+  default = 4
+}
+
+variable "asg_desired" {
+  description = "Initial size only (scaling changes it later). Push the first image before the full apply: see README.md."
+  type        = number
+  default     = 2
+}
+
+variable "cpu_target_percent" {
+  description = "Target tracking: ASG adds instances when average CPU stays above this."
+  type        = number
+  default     = 60
+}
+
+variable "image_tag" {
+  description = "Initial value of the SSM parameter holding the image tag. CI/CD changes the parameter later; Terraform ignores that drift."
+  type        = string
+  default     = "v1"
+}
+
+variable "db_instance_class" {
+  type    = string
+  default = "db.t4g.micro"
+}
+
+variable "db_name" {
+  type    = string
+  default = "viettable"
+}
+
+variable "db_backup_retention_days" {
+  description = "Free Tier accounts may only allow 1 day; raise it if the account allows."
+  type        = number
+  default     = 1
+}
+
+variable "redis_node_type" {
+  type    = string
+  default = "cache.t4g.micro"
+}
+
+variable "log_retention_days" {
+  type    = number
+  default = 7
+}

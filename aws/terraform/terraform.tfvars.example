@@ -1,0 +1,5 @@
+# Copy to terraform.tfvars (gitignored) to override defaults.
+# region        = "ap-southeast-1"
+# domain_name   = "viettable.quangwp.id.vn"
+# https_enabled = false   # true after the NS records are added at Cloudflare
+# asg_desired   = 2

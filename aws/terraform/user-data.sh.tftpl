@@ -1,0 +1,78 @@
+#!/bin/bash
+# Boot script for every app instance (Amazon Linux 2023).
+# Installs Docker, writes /usr/local/bin/viettable-run, then starts the app container.
+# Secrets are read at boot with the instance role and written to a root-only env file;
+# they are never in this script, the launch template or the Terraform state.
+set -euo pipefail
+exec > >(tee -a /var/log/viettable-boot.log) 2>&1
+
+dnf install -y docker jq
+systemctl enable --now docker
+
+cat > /usr/local/bin/viettable-run <<'SCRIPT'
+#!/bin/bash
+# Usage: viettable-run app      -> (re)start the app container on port 8080
+#        viettable-run migrate  -> one-off: apply migrations + Demo seed, then stop
+set -euo pipefail
+MODE=$1
+REGION=${region}
+REPO=${image_repo}
+
+TAG=$(aws ssm get-parameter --region "$REGION" --name "${tag_param}" --query Parameter.Value --output text)
+DB=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${db_secret_arn}" --query SecretString --output text)
+APP=$(aws secretsmanager get-secret-value --region "$REGION" --secret-id "${app_secret_arn}" --query SecretString --output text)
+DBU=$(jq -r .username <<<"$DB")
+DBP=$(jq -r .password <<<"$DB")
+JWT=$(jq -r .MobileJwtSigningKey <<<"$APP")
+DPC=$(jq -r .DataProtectionCertificate <<<"$APP")
+
+# RDS-generated passwords never contain a double quote, so quoting is safe for Npgsql.
+CS="Host=${db_host};Port=5432;Database=${db_name};Username=$DBU;Password=\"$DBP\";SSL Mode=VerifyFull;Root Certificate=/rds-ca/global-bundle.pem"
+if [ "$MODE" = migrate ]; then APPLY=true; SEED=Demo; NAME=viettable-migrate; else APPLY=false; SEED=None; NAME=viettable; fi
+
+install -d -m 700 /etc/viettable
+ENVF=/etc/viettable/$NAME.env
+umask 077
+{
+  echo "Database__Provider=Postgres"
+  echo "Database__ApplyMigrations=$APPLY"
+  echo "Database__SeedProfile=$SEED"
+  for M in Catalog Orders Customers Identity Billing; do echo "ConnectionStrings__$${M}Db=$CS"; done
+  echo "MobileJwt__SigningKey=$JWT"
+  echo "MobileJwt__Issuer=SelfRestaurant.Identity"
+  echo "MobileJwt__Audience=SelfRestaurant.Mobile"
+  echo "CloudHost__DataProtectionCertificate=$DPC"
+  echo "CloudHost__EnvironmentNamespace=aws"
+  echo "MediaStorage__Provider=S3"
+  echo "MediaStorage__S3__Bucket=${media_bucket}"
+  echo "MediaStorage__S3__Region=$REGION"
+  echo "MediaStorage__S3__PublicBaseUrl=${media_url}"
+  echo "AWS_REGION=$REGION"
+  echo "Realtime__Provider=Redis"
+  echo "Realtime__Redis__Configuration=${redis_host}:6379,ssl=true,abortConnect=false"
+  echo "Payments__SePay__Enabled=false"
+} > "$ENVF"
+
+aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$${REPO%%/*}"
+for i in 1 2 3 4 5; do docker pull "$REPO:$TAG" && break; sleep 15; done
+
+TOKEN=$(curl -s -X PUT http://169.254.169.254/latest/api/token -H "X-aws-ec2-metadata-token-ttl-seconds: 60")
+IID=$(curl -s -H "X-aws-ec2-metadata-token: $TOKEN" http://169.254.169.254/latest/meta-data/instance-id)
+LOGS=(--log-driver awslogs --log-opt awslogs-region="$REGION" --log-opt awslogs-group="${log_group}" --log-opt awslogs-stream="$IID-$NAME")
+
+docker rm -f "$NAME" >/dev/null 2>&1 || true
+if [ "$MODE" = migrate ]; then
+  docker run -d --name "$NAME" --env-file "$ENVF" "$${LOGS[@]}" "$REPO:$TAG"
+  # The host logs "phase=listener-ready" once migrations + seed are done.
+  for i in $(seq 1 120); do
+    if docker logs "$NAME" 2>&1 | grep -q 'phase=listener-ready'; then echo "migration done"; docker rm -f "$NAME"; rm -f "$ENVF"; exit 0; fi
+    if [ "$(docker inspect -f '{{.State.Running}}' "$NAME")" != true ]; then echo "migration container stopped"; docker logs --tail 50 "$NAME"; exit 1; fi
+    sleep 5
+  done
+  echo "migration timed out"; exit 1
+fi
+docker run -d --name "$NAME" --restart unless-stopped -p 8080:8080 --env-file "$ENVF" "$${LOGS[@]}" "$REPO:$TAG"
+SCRIPT
+chmod 700 /usr/local/bin/viettable-run
+
+/usr/local/bin/viettable-run app

@@ -1,0 +1,43 @@
+# Terraform — hạ tầng VietTable trên AWS
+
+Toàn bộ hạ tầng ở thư mục này, tạo và xoá bằng Terraform. Vùng: `ap-southeast-1` (Singapore).
+
+## Tài nguyên tạo ra
+
+| File | Tài nguyên |
+|---|---|
+| `network.tf` | VPC `10.20.0.0/16`, 2 subnet public + 2 subnet private ở 2 AZ, Internet Gateway, bảng định tuyến. Không NAT Gateway |
+| `security.tf` | 4 Security Group chia lớp: ALB (80/443 từ Internet) → EC2 (8080 chỉ từ ALB) → RDS (5432) / Redis (6379) chỉ từ EC2. Không mở SSH |
+| `data.tf` | RDS PostgreSQL 16 `db.t4g.micro` (mật khẩu do RDS tự tạo, giữ trong Secrets Manager), ElastiCache Redis 7.1 có mã hoá đường truyền |
+| `storage.tf` | ECR `viettable` (quét lỗ hổng khi đẩy, giữ 10 image), S3 ảnh món (chặn truy cập công khai) + CloudFront (chỉ CloudFront đọc được bucket) |
+| `secrets.tf` | Secret `viettable/app` (khoá JWT + chứng chỉ DataProtection, giá trị nạp riêng), tham số SSM `/viettable/image-tag`, log group `/viettable/app` |
+| `iam.tf` | Role cho EC2: SSM Session Manager, đọc ECR, đọc đúng 2 secret, đọc tham số image-tag, ghi/đọc bucket ảnh, ghi log |
+| `alb.tf` | ALB + target group cổng 8080, kiểm tra `/healthz`, listener HTTP (và HTTPS khi bật) |
+| `compute.tf` | Launch Template (Amazon Linux 2023, IMDSv2) + Auto Scaling Group 2–4 máy ở 2 AZ, thay máy hỏng theo health check ALB, rolling update, co giãn theo CPU 60% |
+| `dns.tf` | Route 53 zone `viettable.quangwp.id.vn`, bản ghi trỏ về ALB, chứng chỉ ACM xác thực bằng DNS |
+| `user-data.sh.tftpl` | Script khởi động EC2: cài Docker, đọc bí mật bằng IAM role, chạy container |
+
+## Bí mật nằm ở đâu
+
+- Mật khẩu DB: RDS tự tạo và giữ trong Secrets Manager (`manage_master_user_password`). Không có trong code hay state.
+- Khoá JWT + chứng chỉ DataProtection: Terraform chỉ tạo secret rỗng; giá trị tạo trên máy rồi nạp bằng AWS CLI.
+- EC2 đọc bí mật lúc khởi động bằng IAM role, ghi vào file env chỉ root đọc được (`/etc/viettable/*.env`).
+
+## Thứ tự chạy
+
+```powershell
+cd aws\terraform
+terraform init
+terraform plan          # xem trước, không tạo gì
+```
+
+Lần tạo thật (Giai đoạn 6, phải được duyệt vì tốn tiền):
+
+1. `terraform apply -target=aws_ecr_repository.app` → đẩy image đầu tiên lên ECR với tag `v1`.
+2. Nạp giá trị secret `viettable/app`.
+3. `terraform apply` → tạo phần còn lại (RDS mất ~10 phút).
+4. Chạy migration 1 lần trên 1 máy qua SSM: `sudo /usr/local/bin/viettable-run migrate`.
+5. Thêm 4 bản ghi NS (output `route53_name_servers`) cho `viettable` tại Cloudflare, chế độ DNS only.
+6. `terraform apply -var https_enabled=true` → chứng chỉ ACM được xác thực, ALB có HTTPS.
+
+Xoá toàn bộ sau khi chấm: `terraform destroy`.
