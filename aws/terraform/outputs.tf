@@ -46,3 +46,7 @@ output "redis_endpoint" {
 output "asg_name" {
   value = aws_autoscaling_group.app.name
 }
+
+output "waf_web_acl_arn" {
+  value = aws_wafv2_web_acl.app.arn
+}

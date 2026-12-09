@@ -101,3 +101,26 @@ variable "log_retention_days" {
   type    = number
   default = 7
 }
+
+variable "waf_rate_limit" {
+  description = "Requests per client IP in any 5-minute window before WAF answers 429. Staff webs poll and the app reconnects SignalR, so keep it well above normal use."
+  type        = number
+  default     = 1000
+}
+
+variable "waf_allow_ips" {
+  description = "IPv4 CIDRs (e.g. 1.2.3.4/32) that skip WAF rules. Used for the Phase 9 load test so the rate limit does not block it; leave empty otherwise."
+  type        = list(string)
+  default     = []
+}
+
+variable "alert_email" {
+  description = "Email for cost (Budgets) alerts. Empty = no budget is created. Put it in terraform.tfvars (gitignored), not in code."
+  type        = string
+  default     = ""
+}
+
+variable "budget_limit_usd" {
+  type    = number
+  default = 20
+}
