@@ -30,6 +30,27 @@ public sealed class CloudPublicMediaTests
     [Fact]
     public void LocalStorageUnchanged() => Assert.Null(CloudPublicMedia.Resolve(Settings("Local"), "/images/food.png"));
 
+    private static IConfiguration S3(string publicBase) =>
+        new ConfigurationBuilder().AddInMemoryCollection(new Dictionary<string, string?> {
+            ["MediaStorage:Provider"] = "S3", ["MediaStorage:S3:PublicBaseUrl"] = publicBase }).Build();
+
+    [Fact]
+    public void S3PortableCatalogPathResolvesToCdn() =>
+        Assert.Equal("https://d111111abcdef8.cloudfront.net/canonical-v1/images/food.jpg",
+            CloudPublicMedia.Resolve(S3("https://d111111abcdef8.cloudfront.net"), "/images/food.jpg"));
+
+    [Theory]
+    [InlineData("http://d111111abcdef8.cloudfront.net")]
+    [InlineData("https://d111111abcdef8.cloudfront.net/sub")]
+    [InlineData("https://u:p@d111111abcdef8.cloudfront.net")]
+    [InlineData("")]
+    public void S3InvalidDestinationIsNotAnOpenRedirect(string publicBase) =>
+        Assert.Null(CloudPublicMedia.Resolve(S3(publicBase), "/images/food.jpg"));
+
+    [Fact]
+    public void S3UnsafePathIsNotRedirected() =>
+        Assert.Null(CloudPublicMedia.Resolve(S3("https://d111111abcdef8.cloudfront.net"), "/images/../secret.png"));
+
     [Theory]
     [InlineData("http://test.supabase.co", "staging-media")]
     [InlineData("https://foreign.invalid", "staging-media")]

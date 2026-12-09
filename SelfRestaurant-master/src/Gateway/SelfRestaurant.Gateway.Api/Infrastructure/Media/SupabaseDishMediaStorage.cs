@@ -29,35 +29,15 @@ public sealed class SupabaseDishMediaStorage(HttpClient http, SupabaseMediaSetti
 {
     public async Task<string> SaveAsync(string fileName, Stream content, string? previousPublicPath, CancellationToken ct)
     {
-        if (string.IsNullOrWhiteSpace(fileName) || fileName.Length > 160
-            || !Regex.IsMatch(fileName, "^[a-zA-Z0-9][a-zA-Z0-9_-]*\\.(jpg|jpeg|png|webp)$", RegexOptions.IgnoreCase))
-            throw new InvalidOperationException("Invalid media storage key.");
-        var mime = Path.GetExtension(fileName).ToLowerInvariant() switch
-        {
-            ".png" => "image/png", ".webp" => "image/webp", _ => "image/jpeg"
-        };
-        using var buffer = new MemoryStream();
-        var chunk = new byte[81920];
-        int count;
-        while ((count = await content.ReadAsync(chunk, ct)) != 0)
-        {
-            if (buffer.Length + count > 5 * 1024 * 1024)
-                throw new InvalidOperationException("Media exceeds 5 MiB limit.");
-            await buffer.WriteAsync(chunk.AsMemory(0, count), ct);
-        }
-        if (buffer.Length == 0) throw new InvalidOperationException("Media is empty.");
-        // Immutable object names prevent CDN-cached same-key replacements. Keep previous
-        // objects until an explicit cleanup AFTER Catalog commits the new URL. Never
-        // delete a caller-supplied URL before the separate database operation succeeds.
-        var objectKey = "dishes/" + Path.GetFileNameWithoutExtension(fileName) + "-" + Guid.NewGuid().ToString("N")
-            + Path.GetExtension(fileName).ToLowerInvariant();
+        var upload = await DishMediaUpload.ReadAsync(fileName, content, ct);
+        var objectKey = upload.ObjectKey;
         var path = "storage/v1/object/" + settings.Bucket + "/" + objectKey;
         using var request = new HttpRequestMessage(HttpMethod.Post, new Uri(settings.ProjectUrl, path));
         request.Headers.Add("apikey", settings.ServiceKey);
         if (!settings.ServiceKey.StartsWith("sb_secret_", StringComparison.Ordinal))
             request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", settings.ServiceKey);
-        request.Content = new ByteArrayContent(buffer.ToArray());
-        request.Content.Headers.ContentType = new MediaTypeHeaderValue(mime);
+        request.Content = new ByteArrayContent(upload.Bytes);
+        request.Content.Headers.ContentType = new MediaTypeHeaderValue(upload.ContentType);
         request.Headers.CacheControl = new CacheControlHeaderValue { MaxAge = TimeSpan.FromDays(365) };
         HttpResponseMessage response;
         try { response = await http.SendAsync(request, ct); }

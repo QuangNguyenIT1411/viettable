@@ -16,6 +16,15 @@ public static class MediaStorageConfiguration
                 http.Timeout = TimeSpan.FromSeconds(30))
                 .ConfigurePrimaryHttpMessageHandler(() => new HttpClientHandler { AllowAutoRedirect = false });
         }
+        else if (provider.Equals("S3", StringComparison.OrdinalIgnoreCase))
+        {
+            var settings = S3MediaSettings.FromConfiguration(configuration);
+            services.AddSingleton(settings);
+            services.AddSingleton<Amazon.S3.IAmazonS3>(_ => new Amazon.S3.AmazonS3Client(
+                Amazon.RegionEndpoint.GetBySystemName(settings.Region)));
+            services.AddSingleton<IS3ObjectWriter, AwsS3ObjectWriter>();
+            services.AddSingleton<IDishMediaStorage, S3DishMediaStorage>();
+        }
         else throw new InvalidOperationException("Unsupported MediaStorage provider.");
     }
 }
