@@ -31,6 +31,9 @@ COPY --from=staff /staff/cashier/dist/ ./wwwroot/cashier-app/
 COPY --from=staff /staff/admin/dist/ ./wwwroot/admin-app/
 # Public CA certificates published by AWS for RDS TLS (not a secret).
 ADD --chmod=444 https://truststore.pki.rds.amazonaws.com/global/global-bundle.pem /rds-ca/global-bundle.pem
+# ADD --chmod also applies to the directory it creates (r--r--r--, no x), so the app user
+# could not open the file: give the directory normal 755.
+RUN chmod 755 /rds-ca
 ENV PORT=8080 ASPNETCORE_ENVIRONMENT=Production CloudHost__ExposeStaffWeb=true
 EXPOSE 8080
 USER app
