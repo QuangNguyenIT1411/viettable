@@ -100,7 +100,7 @@ try
             if (performanceDiagnostics is not null)
                 builder.Services.Configure<Microsoft.AspNetCore.Mvc.MvcOptions>(options => options.Filters.Add<RequestPhaseFilter>());
             builder.Services.AddSingleton<RealtimeDiagnostics>();
-            builder.Services.AddSingleton(typeof(SupabasePrivateBackplane<>));
+            builder.Services.AddSingleton(typeof(IPrivateBackplane<>), PrivateBackplane.ImplementationFor(config));
             builder.Services.AddSingleton(typeof(HubLifetimeManager<>), typeof(DiagnosticHubLifetimeManager<>));
             builder.Services.AddSingleton<RealtimeSubscriptionFilter>();
             builder.Services.AddSignalR(options => options.AddFilter<RealtimeSubscriptionFilter>());

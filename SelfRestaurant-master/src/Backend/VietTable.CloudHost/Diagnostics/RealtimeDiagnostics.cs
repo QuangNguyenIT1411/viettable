@@ -28,7 +28,7 @@ public sealed class DiagnosticHubLifetimeManager<THub>(
     ILogger<DiagnosticHubLifetimeManager<THub>> logger,
     RealtimeDiagnostics diagnostics,
     IHttpContextAccessor accessor,
-    SupabasePrivateBackplane<THub> backplane) : DefaultHubLifetimeManager<THub>(baseLogger) where THub : Hub
+    IPrivateBackplane<THub> backplane) : DefaultHubLifetimeManager<THub>(baseLogger) where THub : Hub
 {
     private readonly ConcurrentDictionary<string, ConcurrentDictionary<string, byte>> groups = new();
     private readonly ConcurrentDictionary<string, string> references = new();

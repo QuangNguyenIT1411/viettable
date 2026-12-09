@@ -10,7 +10,7 @@ namespace VietTable.CloudHost.Realtime;
 // Server-to-server transport only. Clients continue authenticating at Gateway;
 // no Supabase key/token is returned to browsers or Android. Private channels have
 // no anon/authenticated RLS allow policy. The privileged backend bypass is explicit.
-public sealed class SupabasePrivateBackplane<THub> : IDisposable where THub : Hub
+public sealed class SupabasePrivateBackplane<THub> : IPrivateBackplane<THub>, IDisposable where THub : Hub
 {
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
     private readonly HttpClient http = new(new HttpClientHandler { AllowAutoRedirect = false }) { Timeout = TimeSpan.FromSeconds(10) };
