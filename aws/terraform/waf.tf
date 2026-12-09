@@ -5,10 +5,11 @@
 #   2 Amazon IP reputation list (known bots / malicious hosts).
 #   3 common OWASP rules (body size rule only counts: admin uploads dish images).
 #   4 known bad inputs (Log4j, Java deserialization, ...).
+# Off by default (waf_enabled = false): turned on near the report deadline to save credits.
 # Cost (Sydney, prorated hourly): 5 USD/month web ACL + 1 USD/month per rule + 0.60 USD per million requests.
 
 resource "aws_wafv2_ip_set" "allow" {
-  count              = length(var.waf_allow_ips) > 0 ? 1 : 0
+  count              = var.waf_enabled && length(var.waf_allow_ips) > 0 ? 1 : 0
   name               = "${var.project}-allow"
   scope              = "REGIONAL"
   ip_address_version = "IPV4"
@@ -16,6 +17,8 @@ resource "aws_wafv2_ip_set" "allow" {
 }
 
 resource "aws_wafv2_web_acl" "app" {
+  count = var.waf_enabled ? 1 : 0
+
   name  = "${var.project}-waf"
   scope = "REGIONAL"
 
@@ -156,6 +159,7 @@ resource "aws_wafv2_web_acl" "app" {
 }
 
 resource "aws_wafv2_web_acl_association" "alb" {
+  count        = var.waf_enabled ? 1 : 0
   resource_arn = aws_lb.app.arn
-  web_acl_arn  = aws_wafv2_web_acl.app.arn
+  web_acl_arn  = aws_wafv2_web_acl.app[0].arn
 }

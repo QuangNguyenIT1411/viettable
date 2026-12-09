@@ -124,3 +124,9 @@ variable "budget_limit_usd" {
   type    = number
   default = 20
 }
+
+variable "waf_enabled" {
+  description = "Creates the WAF and attaches it to the ALB. Off by default to save credits; turn on near the report deadline."
+  type        = bool
+  default     = false
+}

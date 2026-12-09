@@ -48,5 +48,5 @@ output "asg_name" {
 }
 
 output "waf_web_acl_arn" {
-  value = aws_wafv2_web_acl.app.arn
+  value = var.waf_enabled ? aws_wafv2_web_acl.app[0].arn : null
 }
