@@ -1,0 +1,82 @@
+# Local rehearsal of the AWS layout BEFORE spending money:
+#   nginx (= ALB, HTTPS) -> app1 + app2 (= 2 EC2) -> postgres (= RDS), redis (= ElastiCache), s3mock (= S3)
+# Run with run-local.ps1. Secrets come from .env made by new-local-secrets.ps1 (throwaway, local only).
+name: viettable-awslocal
+
+x-app: &app
+  image: viettable-aws:local
+  restart: unless-stopped
+  depends_on: [postgres, redis, s3]
+  environment: &appenv
+    Database__Provider: Postgres
+    Database__ApplyMigrations: "false"
+    Database__SeedProfile: None
+    ConnectionStrings__CatalogDb: &cs Host=postgres;Port=5432;Database=viettable;Username=viettable;Password=${POSTGRES_PASSWORD};SSL Mode=Disable
+    ConnectionStrings__OrdersDb: *cs
+    ConnectionStrings__CustomersDb: *cs
+    ConnectionStrings__IdentityDb: *cs
+    ConnectionStrings__BillingDb: *cs
+    MobileJwt__SigningKey: ${MOBILE_JWT_SIGNING_KEY}
+    MobileJwt__Issuer: SelfRestaurant.Identity
+    MobileJwt__Audience: SelfRestaurant.Mobile
+    CloudHost__DataProtectionCertificate: ${DATAPROTECTION_CERT}
+    CloudHost__EnvironmentNamespace: awslocal
+    MediaStorage__Provider: S3
+    MediaStorage__S3__Bucket: viettable-media
+    MediaStorage__S3__Region: ap-southeast-1
+    MediaStorage__S3__PublicBaseUrl: https://media.viettable.invalid
+    MediaStorage__S3__ServiceUrl: http://s3:9090
+    # Dummy keys for s3mock only; on AWS the EC2 instance role supplies credentials.
+    AWS_ACCESS_KEY_ID: local-test
+    AWS_SECRET_ACCESS_KEY: local-test
+    Realtime__Provider: Redis
+    Realtime__Redis__Configuration: redis:6379
+    Payments__SePay__Enabled: "false"
+
+services:
+  postgres:
+    image: postgres:16
+    environment:
+      POSTGRES_DB: viettable
+      POSTGRES_USER: viettable
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD}
+    volumes: [pgdata:/var/lib/postgresql/data]
+
+  redis:
+    image: redis:7-alpine
+
+  # S3-compatible stand-in (MinIO no longer publishes public images). Accepts any credentials.
+  s3:
+    image: adobe/s3mock:latest
+    environment:
+      COM_ADOBE_TESTING_S3MOCK_STORE_INITIAL_BUCKETS: viettable-media
+      initialBuckets: viettable-media
+    ports: ["127.0.0.1:9090:9090"]
+
+  # One-off job (= migration task on AWS): schema + Demo seed, then stopped by run-local.ps1.
+  migrate:
+    <<: *app
+    restart: "no"
+    profiles: [migrate]
+    environment:
+      <<: *appenv
+      Database__ApplyMigrations: "true"
+      Database__SeedProfile: Demo
+
+  app1:
+    <<: *app
+  app2:
+    <<: *app
+
+  # = Application Load Balancer: TLS at the edge, round robin, WebSocket upgrade, Host kept.
+  lb:
+    image: nginx:1.27-alpine
+    depends_on: [app1, app2]
+    ports: ["8443:443"]
+    volumes:
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./.secrets/tls.crt:/etc/nginx/tls.crt:ro
+      - ./.secrets/tls.key:/etc/nginx/tls.key:ro
+
+volumes:
+  pgdata:
