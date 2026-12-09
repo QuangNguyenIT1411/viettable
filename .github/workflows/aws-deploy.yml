@@ -1,0 +1,134 @@
+# CI/CD for the AWS deployment: test -> build image -> push to ECR -> rolling update of the
+# Auto Scaling group (one instance at a time, ALB /healthz) -> check the site -> rollback on failure.
+#
+# Repository variable needed (Settings -> Secrets and variables -> Actions -> Variables):
+#   AWS_DEPLOY_ROLE_ARN = output github_deploy_role_arn of aws/terraform
+# No AWS access keys are stored in GitHub: the job signs in with a short-lived OIDC token.
+name: AWS deploy
+
+on:
+  push:
+    branches: [aws/deploy]
+    paths:
+      - "SelfRestaurant-master/src/**"
+      - "SelfRestaurant-master/sql/**"
+      - "SelfRestaurant-master/Dockerfile.aws"
+      - "SelfRestaurant-master/tests/VietTable.CloudHost.Tests/**"
+      - "SelfRestaurant-master/tests/SelfRestaurant.Backend.ContractTests/**"
+      - "aws/ci/**"
+      - ".github/workflows/aws-deploy.yml"
+  workflow_dispatch:
+    inputs:
+      image_tag:
+        description: "Deploy an image tag that is already in ECR (skips test and build; used to roll back by hand)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+
+# One deploy at a time; a newer push waits instead of cancelling a rollout half-way.
+concurrency:
+  group: aws-deploy
+  cancel-in-progress: false
+
+env:
+  AWS_REGION: ap-southeast-2
+  ECR_REPOSITORY: viettable
+  ASG_NAME: viettable-app
+  TAG_PARAM: /viettable/image-tag
+  SITE_URL: https://viettable.quangwp.id.vn
+
+jobs:
+  test:
+    if: github.event.inputs.image_tag == ''
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        working-directory: SelfRestaurant-master
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: "8.0.x"
+      - name: CloudHost tests
+        run: dotnet test tests/VietTable.CloudHost.Tests/VietTable.CloudHost.Tests.csproj -c Release --logger "console;verbosity=minimal"
+      - name: Backend contract tests
+        run: dotnet test tests/SelfRestaurant.Backend.ContractTests/SelfRestaurant.Backend.ContractTests.csproj -c Release --logger "console;verbosity=minimal"
+
+  build:
+    needs: test
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write # OIDC sign-in to AWS
+    outputs:
+      image_tag: ${{ steps.tag.outputs.image_tag }}
+    steps:
+      - uses: actions/checkout@v4
+      - name: Image tag = commit
+        id: tag
+        run: echo "image_tag=git-${GITHUB_SHA::12}" >> "$GITHUB_OUTPUT"
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+      - id: ecr
+        uses: aws-actions/amazon-ecr-login@v2
+      - name: Skip if this commit is already in ECR
+        id: exists
+        run: |
+          if aws ecr describe-images --repository-name "$ECR_REPOSITORY" \
+               --image-ids imageTag="${{ steps.tag.outputs.image_tag }}" >/dev/null 2>&1; then
+            echo "found=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "found=false" >> "$GITHUB_OUTPUT"
+          fi
+      - uses: docker/setup-buildx-action@v3
+        if: steps.exists.outputs.found == 'false'
+      - name: Build and push (Dockerfile.aws also runs the staff web tests)
+        if: steps.exists.outputs.found == 'false'
+        uses: docker/build-push-action@v6
+        with:
+          context: SelfRestaurant-master
+          file: SelfRestaurant-master/Dockerfile.aws
+          push: true
+          provenance: false # one plain image per tag (the ECR repository is IMMUTABLE)
+          tags: ${{ steps.ecr.outputs.registry }}/${{ env.ECR_REPOSITORY }}:${{ steps.tag.outputs.image_tag }}
+          cache-from: type=gha
+          cache-to: type=gha,mode=max
+
+  deploy:
+    needs: build
+    # Runs after a build, or alone when a tag is given by hand.
+    if: always() && (needs.build.result == 'success' || (needs.build.result == 'skipped' && github.event.inputs.image_tag != ''))
+    runs-on: ubuntu-latest
+    timeout-minutes: 75 # refresh (max 30 min) + rollback refresh (max 30 min)
+    environment:
+      name: aws
+      url: ${{ env.SITE_URL }}
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: aws-actions/configure-aws-credentials@v4
+        with:
+          role-to-assume: ${{ vars.AWS_DEPLOY_ROLE_ARN }}
+          aws-region: ${{ env.AWS_REGION }}
+          role-duration-seconds: 3600
+      - name: Tag to deploy
+        id: tag
+        env:
+          INPUT_TAG: ${{ github.event.inputs.image_tag }}
+          BUILT_TAG: ${{ needs.build.outputs.image_tag }}
+        run: |
+          TAG="${INPUT_TAG:-$BUILT_TAG}"
+          if ! [[ "$TAG" =~ ^[A-Za-z0-9._-]{1,128}$ ]]; then echo "::error::bad image tag"; exit 1; fi
+          aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids imageTag="$TAG" \
+            --query 'imageDetails[0].imagePushedAt' --output text
+          echo "image_tag=$TAG" >> "$GITHUB_OUTPUT"
+      - name: Rolling update with rollback
+        run: bash aws/ci/rolling-deploy.sh "${{ steps.tag.outputs.image_tag }}"

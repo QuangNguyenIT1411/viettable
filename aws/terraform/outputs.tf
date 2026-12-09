@@ -50,3 +50,12 @@ output "asg_name" {
 output "waf_web_acl_arn" {
   value = var.waf_enabled ? aws_wafv2_web_acl.app[0].arn : null
 }
+
+output "github_deploy_role_arn" {
+  description = "Put this in the GitHub repository variable AWS_DEPLOY_ROLE_ARN."
+  value       = var.github_repo == "" ? null : aws_iam_role.github_deploy[0].arn
+}
+
+output "app_target_group_arn" {
+  value = aws_lb_target_group.app.arn
+}

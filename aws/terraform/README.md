@@ -45,3 +45,21 @@ Lần tạo thật (Giai đoạn 6, phải được duyệt vì tốn tiền):
 6. `terraform apply -var https_enabled=true` → chứng chỉ ACM được xác thực, ALB có HTTPS.
 
 Xoá toàn bộ sau khi chấm: `terraform destroy`.
+
+## CI/CD (GitHub Actions)
+
+`cicd.tf` tạo OIDC provider của GitHub và role `viettable-github-deploy`. Chỉ workflow chạy trên
+branch `aws/deploy` của repo `QuangNguyenIT1411/viettable` mới dùng được role này. Role chỉ được: push vào
+ECR `viettable`, đọc/ghi tham số `/viettable/image-tag`, bắt đầu/huỷ instance refresh của ASG `viettable-app`,
+và xem trạng thái. GitHub không giữ access key nào.
+
+1. `terraform apply` rồi lấy `terraform output github_deploy_role_arn`.
+2. GitHub → Settings → Secrets and variables → Actions → **Variables**: `AWS_DEPLOY_ROLE_ARN` = ARN ở trên.
+3. Push lên `aws/deploy` (đổi code trong `SelfRestaurant-master/src/**` ...) → workflow `.github/workflows/aws-deploy.yml`:
+   test (CloudHost + contract) → build `Dockerfile.aws` → push ECR tag `git-<12 ký tự commit>` →
+   `aws/ci/rolling-deploy.sh`: ghi tag mới, instance refresh (từng máy một, ALB /healthz), kiểm tra
+   target healthy + `/healthz` `/readyz` 10 lần. Lỗi hoặc quá 30 phút → ghi lại tag cũ, refresh lần nữa (rollback), job báo đỏ.
+4. Quay về bản cũ bằng tay: Actions → AWS deploy → Run workflow → `image_tag` = tag có sẵn trong ECR (vd `v2`).
+
+Lưu ý: code cần migration DB mới thì máy mới không khởi động được (app từ chối khi thiếu migration) → pipeline tự rollback.
+Chạy migration trước (`sudo /usr/local/bin/viettable-run migrate` qua SSM) rồi mới deploy.

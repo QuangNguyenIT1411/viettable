@@ -130,3 +130,15 @@ variable "waf_enabled" {
   type        = bool
   default     = false
 }
+
+variable "github_repo" {
+  description = "GitHub repository (owner/name) whose Actions may deploy. Empty = no CI/CD role."
+  type        = string
+  default     = "QuangNguyenIT1411/viettable"
+}
+
+variable "github_deploy_branch" {
+  description = "Only workflows running on this branch can assume the deploy role."
+  type        = string
+  default     = "aws/deploy"
+}
