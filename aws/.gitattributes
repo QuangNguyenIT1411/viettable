@@ -1,0 +1,6 @@
+# Files that run on Linux (EC2 user data, nginx, shell) must keep LF line endings.
+*.tftpl text eol=lf
+*.sh    text eol=lf
+*.tf    text eol=lf
+*.hcl   text eol=lf
+*.conf  text eol=lf
