@@ -33,7 +33,7 @@ resource "aws_launch_template" "app" {
     db_name        = var.db_name
     redis_host     = aws_elasticache_replication_group.main.primary_endpoint_address
     media_bucket   = aws_s3_bucket.media.bucket
-    media_url      = "https://${aws_cloudfront_distribution.media.domain_name}"
+    media_url      = local.media_base_url
     log_group      = aws_cloudwatch_log_group.app.name
   }))
 

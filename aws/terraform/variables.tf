@@ -16,6 +16,17 @@ variable "domain_name" {
   default     = "viettable.quangwp.id.vn"
 }
 
+variable "cdn_enabled" {
+  description = <<-EOT
+    true: dish images go through CloudFront and the S3 bucket stays private.
+    false (default): this account is not yet verified for CloudFront ("Your account must be
+    verified before you can add new CloudFront resources"), so images are read straight
+    from S3 with a public-read bucket policy. Set true once AWS Support verifies the account.
+  EOT
+  type        = bool
+  default     = false
+}
+
 variable "https_enabled" {
   description = <<-EOT
     false on the first apply: Route 53 zone is created, ALB listens on HTTP only.

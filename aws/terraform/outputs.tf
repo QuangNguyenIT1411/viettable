@@ -24,7 +24,7 @@ output "media_bucket" {
 }
 
 output "media_base_url" {
-  value = "https://${aws_cloudfront_distribution.media.domain_name}"
+  value = local.media_base_url
 }
 
 output "app_secret_arn" {

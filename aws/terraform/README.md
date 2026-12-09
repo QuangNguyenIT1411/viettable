@@ -13,7 +13,7 @@ ap-southeast-1, us-east-1, us-west-2, ap-northeast-1, eu-north-1; chỉ ap-south
 | `network.tf` | VPC `10.20.0.0/16`, 2 subnet public + 2 subnet private ở 2 AZ, Internet Gateway, bảng định tuyến. Không NAT Gateway |
 | `security.tf` | 4 Security Group chia lớp: ALB (80/443 từ Internet) → EC2 (8080 chỉ từ ALB) → RDS (5432) / Redis (6379) chỉ từ EC2. Không mở SSH |
 | `data.tf` | RDS PostgreSQL 16 `db.t4g.micro` (mật khẩu do RDS tự tạo, giữ trong Secrets Manager), ElastiCache Redis 7.1 có mã hoá đường truyền |
-| `storage.tf` | ECR `viettable` (quét lỗ hổng khi đẩy, giữ 10 image), S3 ảnh món (chặn truy cập công khai) + CloudFront (chỉ CloudFront đọc được bucket) |
+| `storage.tf` | ECR `viettable` (quét lỗ hổng khi đẩy, giữ 10 image), S3 ảnh món. `cdn_enabled=true`: CloudFront, bucket chặn công khai, chỉ CloudFront đọc được. `cdn_enabled=false` (mặc định, vì tài khoản chưa được AWS xác minh để tạo CloudFront): ai cũng đọc được ảnh thẳng từ S3, không liệt kê, không ghi |
 | `secrets.tf` | Secret `viettable/app` (khoá JWT + chứng chỉ DataProtection, giá trị nạp riêng), tham số SSM `/viettable/image-tag`, log group `/viettable/app` |
 | `iam.tf` | Role cho EC2: SSM Session Manager, đọc ECR, đọc đúng 2 secret, đọc tham số image-tag, ghi/đọc bucket ảnh, ghi log |
 | `alb.tf` | ALB + target group cổng 8080, kiểm tra `/healthz`, listener HTTP (và HTTPS khi bật) |
