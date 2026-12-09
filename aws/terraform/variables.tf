@@ -5,9 +5,9 @@ variable "project" {
 }
 
 variable "region" {
-  description = "AWS region (Singapore, closest to Vietnam)."
+  description = "AWS region. The lab account's organization policy (SCP) only allows Sydney."
   type        = string
-  default     = "ap-southeast-1"
+  default     = "ap-southeast-2"
 }
 
 variable "domain_name" {

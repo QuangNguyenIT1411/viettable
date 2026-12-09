@@ -1,6 +1,10 @@
 # Terraform — hạ tầng VietTable trên AWS
 
-Toàn bộ hạ tầng ở thư mục này, tạo và xoá bằng Terraform. Vùng: `ap-southeast-1` (Singapore).
+Toàn bộ hạ tầng ở thư mục này, tạo và xoá bằng Terraform. Vùng: `ap-southeast-2` (Sydney).
+
+Tài khoản là tài khoản lab của trường (nằm trong AWS Organization). Chính sách tổ chức (SCP)
+chặn mọi vùng khác: thử 09/12/2026, `ec2:DescribeAvailabilityZones` bị "explicit deny" ở
+ap-southeast-1, us-east-1, us-west-2, ap-northeast-1, eu-north-1; chỉ ap-southeast-2 được phép.
 
 ## Tài nguyên tạo ra
 

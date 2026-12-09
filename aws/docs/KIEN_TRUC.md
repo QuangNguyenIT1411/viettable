@@ -24,7 +24,7 @@ flowchart TB
   CF -. "NS" .-> R53
   R53 --> ALB
 
-  subgraph VPC["VPC 10.20.0.0/16 — ap-southeast-1 (Singapore)"]
+  subgraph VPC["VPC 10.20.0.0/16 — ap-southeast-2 (Sydney)"]
     subgraph PubA["Subnet public AZ-a"]
       EC2A["EC2 #1<br/>Docker: VietTable"]
     end
@@ -109,7 +109,10 @@ flowchart TB
 | 3 | Kiểm tra khóa DataProtection dùng chung giữa các máy | Cookie đăng nhập nhân viên tạo ở máy A phải đọc được ở máy B |
 | 4 | Chứng chỉ CA của RDS trong image | Kết nối DB có TLS |
 
-## 5. Chi phí ước tính (chạy ~10 ngày, Singapore)
+## 5. Chi phí ước tính (chạy ~10 ngày, Sydney)
+
+Vùng Sydney vì tài khoản lab của trường chỉ cho phép `ap-southeast-2` (chính sách SCP của tổ chức).
+Giá Sydney cao hơn Singapore một chút; con số dưới đây là ước lượng cũ, kiểm lại bằng AWS Pricing Calculator.
 
 Số liệu ước lượng, cần kiểm lại bằng AWS Pricing Calculator trước khi tạo tài nguyên.
 Tài khoản Free Tier cá nhân có tín dụng dùng thử; phần lớn chi phí dưới đây trừ vào tín dụng.
