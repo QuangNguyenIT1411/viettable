@@ -7,6 +7,7 @@ import android.util.Log;
 import com.microsoft.signalr.HubConnection;
 import com.microsoft.signalr.HubConnectionBuilder;
 import com.microsoft.signalr.HubConnectionState;
+import com.microsoft.signalr.TransportEnum;
 import com.restaurant.viettable.data.AppStateManager;
 import com.restaurant.viettable.data.MobileRepository;
 import com.restaurant.viettable.model.DiningSession;
@@ -151,6 +152,10 @@ public final class SignalRManager {
                     attemptedAccessToken = ApiClient.getInstance().getAccessToken();
                     return Single.just(attemptedAccessToken);
                 }))
+                // One WebSocket request, no negotiate round trip: behind a load balancer the
+                // negotiate and connect requests could land on different instances (same as staff web).
+                .withTransport(TransportEnum.WEBSOCKETS)
+                .shouldSkipNegotiate(true)
                 .build();
         HubConnection current = hub;
         current.on("orderUpdated", event -> handleOrderUpdated(current, event), OrderUpdatedEvent.class);
