@@ -70,12 +70,20 @@ public sealed class MobileDiningB5Tests
     }
 
     [Fact]
-    public void Every_mobile_order_is_bound_to_owned_explicit_session()
+    public void Only_owner_or_protected_invitee_can_order_and_each_order_belongs_to_its_caller()
     {
         var source = Read("src/Services/SelfRestaurant.Orders.Api/Controllers/DiningSessionsController.cs");
-        Assert.Contains("ValidateWritableSession(session, request.CustomerId)", source, StringComparison.Ordinal);
+        var gateway = Read("src/Gateway/SelfRestaurant.Gateway.Api/Controllers/MobileDiningOperationsController.cs");
+        Assert.Contains("session.CustomerId != actor", gateway, StringComparison.Ordinal);
+        Assert.Contains("Passes.Unprotect(token)", gateway, StringComparison.Ordinal);
+        Assert.Contains("pass?.DiningSessionId != sessionId", gateway, StringComparison.Ordinal);
+        Assert.Contains("string.Equals(request.SharedSessionCode, session.SessionCode", source, StringComparison.Ordinal);
+        Assert.Contains("ValidateWritableSession(session, invited ? session!.CustomerId : request.CustomerId)", source, StringComparison.Ordinal);
         Assert.Contains("DiningSessionCode = session!.SessionCode", source, StringComparison.Ordinal);
-        Assert.Contains("CustomerID = session.CustomerId", source, StringComparison.Ordinal);
+        Assert.Contains("CustomerID = request.CustomerId", source, StringComparison.Ordinal);
+        Assert.Contains("order.CustomerID != customerId", source, StringComparison.Ordinal);
+        Assert.Contains("FOR UPDATE", source, StringComparison.Ordinal);
+        Assert.Contains("stale_quote", source, StringComparison.Ordinal);
     }
 
     [Fact]
