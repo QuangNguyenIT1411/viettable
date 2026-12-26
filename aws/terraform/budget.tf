@@ -27,6 +27,20 @@ resource "aws_budgets_budget" "monthly" {
     }
   }
 
+  # December demonstration. The USD 20 budget remains unchanged. These two extra
+  # spend checkpoints use the Dec 26 snapshot ($84.09 gross, $55.87 credits left).
+  # They are not a real-time credit balance or a cap on billable usage.
+  dynamic "notification" {
+    for_each = [105, 120]
+    content {
+      comparison_operator        = "GREATER_THAN"
+      threshold                  = notification.value
+      threshold_type             = "ABSOLUTE_VALUE"
+      notification_type          = "ACTUAL"
+      subscriber_email_addresses = [var.alert_email]
+    }
+  }
+
   notification {
     comparison_operator        = "GREATER_THAN"
     threshold                  = 100

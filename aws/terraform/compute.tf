@@ -69,8 +69,8 @@ resource "aws_autoscaling_group" "app" {
   instance_refresh {
     strategy = "Rolling"
     preferences {
-      min_healthy_percentage = 100
-      max_healthy_percentage = 150
+      min_healthy_percentage = 50
+      max_healthy_percentage = 100
       instance_warmup        = 60
       auto_rollback          = true
     }

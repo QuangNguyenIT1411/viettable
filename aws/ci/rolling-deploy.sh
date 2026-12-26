@@ -5,7 +5,7 @@
 #
 # How it works: every EC2 instance reads SSM parameter $TAG_PARAM at boot and runs
 # <ECR repo>:<tag>. So a deploy = write the new tag, then an ASG instance refresh
-# replaces the instances one at a time (launch one extra instance before draining one of two),
+# replaces the instances one at a time (drain one target before replacement to respect the vCPU quota),
 # each new one must pass the ALB /healthz check before the next is replaced.
 # If the refresh fails, times out, or the site is not healthy afterwards:
 # write the old tag back and refresh again (rollback), then exit 1.
@@ -46,11 +46,13 @@ wait_no_active_refresh() {
 
 # Returns 0 when the refresh ends Successful.
 refresh() {
-  local id deadline status pct desired surge
+  local id deadline status pct desired healthy_pct
   desired=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG_NAME" --query "AutoScalingGroups[0].DesiredCapacity" --output text)
-  surge=$((100 + (100 + desired - 1) / desired))
+  # Desired capacity is 2..4. Keep all but one serving and never require a spare instance.
+  ((desired >= 2 && desired <= 4)) || return 1
+  healthy_pct=$((100 * (desired - 1) / desired))
   id=$(aws autoscaling start-instance-refresh --auto-scaling-group-name "$ASG_NAME" \
-    --preferences "{\"MinHealthyPercentage\":100,\"MaxHealthyPercentage\":$surge,\"InstanceWarmup\":$WARMUP_SEC,\"AutoRollback\":false}" \
+    --preferences "{\"MinHealthyPercentage\":$healthy_pct,\"MaxHealthyPercentage\":100,\"InstanceWarmup\":$WARMUP_SEC,\"AutoRollback\":false}" \
     --query InstanceRefreshId --output text)
   log "instance refresh $id started"
   deadline=$((SECONDS + TIMEOUT_SEC))
