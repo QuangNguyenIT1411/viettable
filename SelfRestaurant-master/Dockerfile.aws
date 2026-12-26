@@ -14,6 +14,13 @@ RUN cd cashier && npm ci && npm run build
 RUN cd admin && npm ci && npm run build
 RUN node --test cashier/tests/productionBundle.test.mjs
 
+FROM node:24-bookworm-slim AS guest
+WORKDIR /guest
+COPY src/Frontend/selfrestaurant-customer-web/package*.json ./
+RUN npm ci
+COPY src/Frontend/selfrestaurant-customer-web/ ./
+RUN npx vite build --config vite.cloud.config.ts && mv dist/cloud.html dist/index.html
+
 FROM mcr.microsoft.com/dotnet/sdk:8.0 AS backend
 WORKDIR /src
 COPY src/Backend/ src/Backend/
@@ -26,6 +33,7 @@ RUN dotnet publish src/Backend/VietTable.CloudHost/VietTable.CloudHost.csproj -c
 FROM mcr.microsoft.com/dotnet/aspnet:8.0
 WORKDIR /app
 COPY --from=backend /publish/ ./
+COPY --from=guest /guest/dist/ ./wwwroot/guest-app/
 COPY --from=staff /staff/chef/dist/ ./wwwroot/chef-app/
 COPY --from=staff /staff/cashier/dist/ ./wwwroot/cashier-app/
 COPY --from=staff /staff/admin/dist/ ./wwwroot/admin-app/

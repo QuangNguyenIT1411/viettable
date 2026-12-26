@@ -216,9 +216,11 @@ public sealed class MobileCheckoutController : ControllerBase
             var check = await VoucherUsage.BlockingCheckAsync(_db, quote, DateTime.UtcNow, ct);
             if (check is not null) return VoucherUnavailable(check, " Vui lòng bỏ voucher rồi thanh toán lại.");
         }
-        try { await _orders.RequestPaymentAsync(sessionId, request.CustomerId, quote.CheckoutQuoteId, ct); }
+        var itemIds = JsonSerializer.Deserialize<OrdersApiClient.DiningSessionCheckoutItem[]>(quote.ItemsJson)!
+            .Select(line => line.ItemId).ToArray();
+        try { await _orders.RequestPaymentAsync(sessionId, request.CustomerId, quote.CheckoutQuoteId, ct, itemIds); }
         catch (HttpRequestException ex) { return StatusCode((int?)ex.StatusCode ?? 503, new { code = "payment_lock_failed",
-            message = "Phiên đang chờ thanh toán ở một yêu cầu khác hoặc đã kết thúc. Vui lòng mở lại màn thanh toán." }); }
+            message = "Danh sách món hoặc trạng thái bàn đã thay đổi. Vui lòng mở lại mục Thanh toán." }); }
         quote.Status = "PAYMENT_REQUESTED"; quote.UpdatedAtUtc = DateTime.UtcNow; await _db.SaveChangesAsync(ct);
         if (voucherTx is not null) await voucherTx.CommitAsync(ct);
         return Ok(await QuoteBodyAsync(quote, ct));

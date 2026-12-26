@@ -140,5 +140,17 @@ variable "github_repo" {
 variable "github_deploy_branch" {
   description = "Only workflows running on this branch can assume the deploy role."
   type        = string
-  default     = "aws/deploy"
+  default     = "main"
+}
+
+variable "github_repo_immutable" {
+  description = "Same repository in GitHub's immutable OIDC subject form owner@ownerId/name@repoId (seen in CloudTrail)."
+  type        = string
+  default     = "QuangNguyenIT1411@162775265/viettable@1415892860"
+}
+
+variable "github_deploy_environment" {
+  description = "GitHub environment used by the deploy job (its OIDC subject is ...:environment:<name>)."
+  type        = string
+  default     = "aws"
 }

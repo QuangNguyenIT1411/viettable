@@ -73,6 +73,7 @@ public sealed class StaffBranchEvents(
                 return http.Features.Get<ISessionFeature>()?.Session?.GetInt32(SessionKeys.CurrentBranchId);
             default:
                 if (!int.TryParse(http.User.FindFirst(JwtRegisteredClaimNames.Sub)?.Value, out var customerId) || customerId <= 0) return null;
+                if (http.Items["ValidatedDiningBranch"] is int branch) return branch;
                 if (http.GetRouteValue("sessionId") is string raw && int.TryParse(raw, out var sessionId))
                 {
                     var session = await orders.GetDiningSessionAsync(sessionId, customerId, ct);

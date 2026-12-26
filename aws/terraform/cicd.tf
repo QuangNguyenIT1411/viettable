@@ -22,11 +22,18 @@ data "aws_iam_policy_document" "github_assume" {
       variable = "token.actions.githubusercontent.com:aud"
       values   = ["sts.amazonaws.com"]
     }
-    # Only this repository, only this branch (not pull requests, not other branches).
+    # Only this repository, only the deploy branch or the "aws" environment (no pull requests,
+    # no other branches). GitHub now sends the immutable form owner@id/repo@id; the plain form
+    # is kept for repositories that still use it.
     condition {
       test     = "StringEquals"
       variable = "token.actions.githubusercontent.com:sub"
-      values   = ["repo:${var.github_repo}:ref:refs/heads/${var.github_deploy_branch}"]
+      values = flatten([
+        for r in compact([var.github_repo, var.github_repo_immutable]) : [
+          "repo:${r}:ref:refs/heads/${var.github_deploy_branch}",
+          "repo:${r}:environment:${var.github_deploy_environment}",
+        ]
+      ])
     }
   }
 }

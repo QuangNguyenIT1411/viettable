@@ -10,6 +10,12 @@
 !src/Shared/
 !src/Shared/**
 !src/Frontend/
+!src/Frontend/selfrestaurant-customer-web/
+!src/Frontend/selfrestaurant-customer-web/package*.json
+!src/Frontend/selfrestaurant-customer-web/cloud.html
+!src/Frontend/selfrestaurant-customer-web/src/
+!src/Frontend/selfrestaurant-customer-web/src/cloud.*
+!src/Frontend/selfrestaurant-customer-web/vite.cloud.config.ts
 !src/Frontend/shared/
 !src/Frontend/shared/**
 !src/Frontend/selfrestaurant-chef-web/

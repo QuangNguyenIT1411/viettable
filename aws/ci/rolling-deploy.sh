@@ -5,19 +5,19 @@
 #
 # How it works: every EC2 instance reads SSM parameter $TAG_PARAM at boot and runs
 # <ECR repo>:<tag>. So a deploy = write the new tag, then an ASG instance refresh
-# replaces the instances one at a time (MinHealthyPercentage 50 with 2 instances),
+# replaces the instances one at a time (launch one extra instance before draining one of two),
 # each new one must pass the ALB /healthz check before the next is replaced.
 # If the refresh fails, times out, or the site is not healthy afterwards:
 # write the old tag back and refresh again (rollback), then exit 1.
 #
 # Env: AWS_REGION, ASG_NAME, TAG_PARAM, SITE_URL (https://host, no slash)
-#      REFRESH_TIMEOUT_SEC (default 1800), INSTANCE_WARMUP_SEC (default 300)
+#      REFRESH_TIMEOUT_SEC (default 1800), INSTANCE_WARMUP_SEC (default 60)
 set -euo pipefail
 
 NEW_TAG="${1:?usage: rolling-deploy.sh <new-tag>}"
 : "${AWS_REGION:?}" "${ASG_NAME:?}" "${TAG_PARAM:?}" "${SITE_URL:?}"
 TIMEOUT_SEC="${REFRESH_TIMEOUT_SEC:-1800}"
-WARMUP_SEC="${INSTANCE_WARMUP_SEC:-300}"
+WARMUP_SEC="${INSTANCE_WARMUP_SEC:-60}"
 export AWS_DEFAULT_REGION="$AWS_REGION"
 TARGET_GROUP_ARN=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG_NAME" \
   --query "AutoScalingGroups[0].TargetGroupARNs[0]" --output text)
@@ -46,9 +46,11 @@ wait_no_active_refresh() {
 
 # Returns 0 when the refresh ends Successful.
 refresh() {
-  local id deadline status pct
+  local id deadline status pct desired surge
+  desired=$(aws autoscaling describe-auto-scaling-groups --auto-scaling-group-names "$ASG_NAME" --query "AutoScalingGroups[0].DesiredCapacity" --output text)
+  surge=$((100 + (100 + desired - 1) / desired))
   id=$(aws autoscaling start-instance-refresh --auto-scaling-group-name "$ASG_NAME" \
-    --preferences "{\"MinHealthyPercentage\":50,\"InstanceWarmup\":$WARMUP_SEC,\"AutoRollback\":false}" \
+    --preferences "{\"MinHealthyPercentage\":100,\"MaxHealthyPercentage\":$surge,\"InstanceWarmup\":$WARMUP_SEC,\"AutoRollback\":false}" \
     --query InstanceRefreshId --output text)
   log "instance refresh $id started"
   deadline=$((SECONDS + TIMEOUT_SEC))
@@ -98,7 +100,8 @@ site_healthy() {
 OLD_TAG=$(get_tag)
 log "current tag: $OLD_TAG, new tag: $NEW_TAG"
 if [[ "$OLD_TAG" == "$NEW_TAG" ]]; then
-  log "already running $NEW_TAG: nothing to do"
+  log "already selected $NEW_TAG: verifying live targets"
+  site_healthy || exit 1
   exit 0
 fi
 if ! wait_no_active_refresh; then

@@ -51,6 +51,49 @@ resource "aws_wafv2_web_acl" "app" {
   }
 
   rule {
+    name     = "login-per-ip"
+    priority = 5
+    action {
+      block {
+        custom_response { response_code = 429 }
+      }
+    }
+    statement {
+      rate_based_statement {
+        limit                 = 60
+        evaluation_window_sec = 300
+        aggregate_key_type    = "IP"
+        scope_down_statement {
+          byte_match_statement {
+            positional_constraint = "ENDS_WITH"
+            search_string         = "/login"
+            field_to_match {
+              uri_path {}
+            }
+            text_transformation {
+              priority = 0
+              type     = "URL_DECODE"
+            }
+            text_transformation {
+              priority = 1
+              type     = "LOWERCASE"
+            }
+            text_transformation {
+              priority = 2
+              type     = "NORMALIZE_PATH"
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "viettable-login-ip"
+      sampled_requests_enabled   = false
+    }
+  }
+
+  rule {
     name     = "rate-limit-per-ip"
     priority = 1
 

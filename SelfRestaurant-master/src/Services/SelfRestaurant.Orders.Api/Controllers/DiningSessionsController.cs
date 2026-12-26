@@ -356,17 +356,33 @@ public sealed class DiningSessionsController : ControllerBase
     public async Task<ActionResult<DiningSessionResponse>> RequestPayment(
         int sessionId, [FromBody] PaymentSessionRequest request, CancellationToken ct)
     {
+        var pg = _db.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
+        await using var tx = pg ? await _db.Database.BeginTransactionAsync(ct) : null;
+        if (pg) await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM orders.\"DiningSessions\" WHERE \"DiningSessionId\" = {sessionId} FOR UPDATE", ct);
         var entity = await _db.DiningSessions.FirstOrDefaultAsync(x => x.DiningSessionId == sessionId, ct);
         if (entity is null) return NotFound(new { code = "session_not_found", message = "Không tìm thấy phiên phục vụ." });
         if (entity.CustomerId != request.CustomerId) return StatusCode(403, new { code = "forbidden", message = "Bạn không sở hữu phiên phục vụ này." });
         if (entity.EndedAtUtc is not null) return Conflict(new { code = "session_closed", message = "Phiên phục vụ đã kết thúc." });
         if (entity.Status == "PAYMENT_REQUESTED" && entity.CheckoutQuoteId != request.CheckoutQuoteId)
             return Conflict(new { code = "payment_request_conflict", message = "Phiên đang được thanh toán bằng báo giá khác." });
+        // The owner might have opened the payment screen before another guest submitted a dish.
+        if (request.ItemIds is not null)
+        {
+            var current = await (from line in _db.OrderItems
+                                 join order in _db.Orders on line.OrderID equals order.OrderID
+                                 where order.DiningSessionCode == entity.SessionCode && (order.IsActive ?? true)
+                                     && line.StatusCode != "CANCELLED"
+                                 select line.ItemID).ToListAsync(ct);
+            if (!current.Order().SequenceEqual(request.ItemIds.Order()))
+                return Conflict(new { code = "stale_quote", message = "Danh sách món đã thay đổi. Vui lòng tính lại." });
+        }
         entity.Status = "PAYMENT_REQUESTED";
         entity.CheckoutQuoteId = request.CheckoutQuoteId;
         entity.PaymentRequestedAtUtc ??= DateTime.UtcNow;
         entity.UpdatedAtUtc = DateTime.UtcNow;
         await _db.SaveChangesAsync(ct);
+        if (tx != null) await tx.CommitAsync(ct);
         return Ok(Map(entity, false));
     }
 
@@ -430,18 +446,26 @@ public sealed class DiningSessionsController : ControllerBase
             || request.Items.Any(x => x.DishId <= 0 || x.Quantity is < 1 or > 50))
             return BadRequest(new { code = "validation_failed", message = "Đơn gọi món không hợp lệ." });
 
-        await using var transaction = await _db.Database.BeginTransactionAsync(IsolationLevel.Serializable, ct);
+        // Serialize submissions per table before looking for a replay. A waiting request
+        // must see the previous transaction's committed order and session state.
+        var pg = _db.Database.ProviderName == "Npgsql.EntityFrameworkCore.PostgreSQL";
+        await using var transaction = await _db.Database.BeginTransactionAsync(
+            pg ? IsolationLevel.ReadCommitted : IsolationLevel.Serializable, ct);
+        if (pg) await _db.Database.ExecuteSqlInterpolatedAsync(
+            $"SELECT 1 FROM orders.\"DiningSessions\" WHERE \"DiningSessionId\" = {sessionId} FOR UPDATE", ct);
         var key = request.IdempotencyKey.Trim();
         var replay = await _db.Orders.AsNoTracking().FirstOrDefaultAsync(x => x.SubmitIdempotencyKey == key, ct);
         if (replay is not null)
         {
-            if (!string.Equals(replay.SubmitRequestHash, request.RequestHash, StringComparison.Ordinal))
+            if (replay.CustomerID != request.CustomerId || !string.Equals(replay.SubmitRequestHash, request.RequestHash, StringComparison.Ordinal))
                 return Conflict(new { code = "idempotency_conflict", message = "Idempotency key đã được dùng với đơn gọi món khác." });
             return Ok(await MapOrder(replay, ct));
         }
 
         var session = await _db.DiningSessions.FirstOrDefaultAsync(x => x.DiningSessionId == sessionId, ct);
-        var sessionError = ValidateWritableSession(session, request.CustomerId);
+        var invited = session != null && request.SharedSessionCode != null &&
+            string.Equals(request.SharedSessionCode, session.SessionCode, StringComparison.Ordinal);
+        var sessionError = ValidateWritableSession(session, invited ? session!.CustomerId : request.CustomerId);
         if (sessionError is not null) return sessionError;
 
         var dishIds = request.Items.Select(x => x.DishId).Distinct().ToArray();
@@ -463,7 +487,7 @@ public sealed class DiningSessionsController : ControllerBase
             Note = string.IsNullOrWhiteSpace(request.Note) ? null : request.Note.Trim(),
             IsActive = true,
             TableID = session.TableId,
-            CustomerID = session.CustomerId,
+            CustomerID = request.CustomerId,
             StatusID = confirmedStatusId
         };
         _db.Orders.Add(order);
@@ -660,7 +684,7 @@ public sealed class DiningSessionsController : ControllerBase
         string IdempotencyKey, string RequestHash);
     public sealed record CustomerSessionRequest(int CustomerId);
     public sealed record CancelPaymentRequestRequest(int CustomerId, int? CheckoutQuoteId = null);
-    public sealed record PaymentSessionRequest(int CustomerId, int CheckoutQuoteId);
+    public sealed record PaymentSessionRequest(int CustomerId, int CheckoutQuoteId, int[]? ItemIds = null);
     public sealed record CompletePaymentRequest(int CustomerId, int CheckoutQuoteId, int PaymentId);
     public sealed record CheckoutItem(int ItemId, int OrderId, int DishId, string DishName, int Quantity, decimal UnitPrice, decimal LineTotal);
     public sealed record DiningSessionCheckoutContext(int DiningSessionId, string DiningSessionCode, int CustomerId,
@@ -672,7 +696,7 @@ public sealed class DiningSessionsController : ControllerBase
         DateTime? PaymentRequestedAtUtc, DateTime? EndedAtUtc, bool AlreadyCheckedIn);
     public sealed record MobileOrderItemRequest(int DishId, int Quantity, string? Note);
     public sealed record CreateMobileOrderRequest(int CustomerId, string IdempotencyKey, string RequestHash,
-        IReadOnlyList<MobileOrderItemRequest>? Items, string? Note);
+        IReadOnlyList<MobileOrderItemRequest>? Items, string? Note, string? SharedSessionCode = null);
     public sealed record MobileOrderItemResponse(int ItemId, int DishId, string DishName, int Quantity,
         decimal UnitPrice, decimal LineTotal, string? Note, string Status);
     public sealed record DiningSessionSummaryResponse(int DiningSessionId, string SessionCode, int BranchId,

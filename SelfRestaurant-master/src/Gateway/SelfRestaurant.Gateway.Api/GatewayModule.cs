@@ -136,7 +136,9 @@ builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     });
 builder.Services.AddAuthorization();
 
-if (!builder.Configuration.GetValue<bool>("CloudHost:StatelessStaff"))
+// The AWS gateway authenticates guests via JWT.
+var customerSessions = !builder.Configuration.GetValue<bool>("CloudHost:StatelessStaff");
+if (customerSessions)
     builder.Services.AddVietTableSession(builder.Configuration, builder.Environment);
 builder.Services.AddMemoryCache();
 
@@ -281,7 +283,7 @@ if (sharedStaticRoot is not null)
     });
 }
 
-var customerAppRoot = builder.Configuration.GetValue<bool>("CloudHost:StatelessStaff") ? null :
+var customerAppRoot = !customerSessions ? null :
     ResolveAppRoot("customer-app", builder.Configuration["Frontend:CustomerDistPath"], "selfrestaurant-customer-web", app.Environment.ContentRootPath);
 if (builder.Configuration.GetValue<bool?>("CloudHost:ExposeStaffWeb") != false)
 {
@@ -289,10 +291,13 @@ if (builder.Configuration.GetValue<bool?>("CloudHost:ExposeStaffWeb") != false)
     MapSpa(app, "/app/cashier", ResolveAppRoot("cashier-app", builder.Configuration["Frontend:CashierDistPath"], "selfrestaurant-cashier-web", app.Environment.ContentRootPath));
     MapSpa(app, "/app/admin", ResolveAppRoot("admin-app", builder.Configuration["Frontend:AdminDistPath"], "selfrestaurant-admin-web", app.Environment.ContentRootPath));
 }
+var guestRoot = Path.Combine(app.Environment.ContentRootPath, "wwwroot", "guest-app");
+var guestEnabled = customerAppRoot is null && File.Exists(Path.Combine(guestRoot, "index.html"));
+if (guestEnabled) MapSpa(app, "/app/customer", guestRoot);
 UseRootSpaFiles(app, customerAppRoot);
 
 app.UseRouting();
-if (!app.Configuration.GetValue<bool>("CloudHost:StatelessStaff")) app.UseSession();
+if (customerSessions) app.UseSession();
 configurePipeline?.Invoke(app);
 app.UseAuthentication();
 app.UseAuthorization();
@@ -323,25 +328,28 @@ app.MapGet("/Admin/Account/Login", (HttpContext context) => Results.Redirect($"/
 app.MapGet("/Admin", () => Results.Redirect("/app/admin/Admin/Dashboard/Index"));
 app.MapGet("/Admin/{*path}", (string? path) =>
     Results.Redirect(string.IsNullOrWhiteSpace(path) ? "/app/admin/Admin/Dashboard/Index" : $"/app/admin/Admin/{path}"));
+if (!guestEnabled) {
 app.MapGet("/app/customer", () => Results.Redirect("/"));
 app.MapGet("/app/customer/{*path}", (string? path) => Results.Redirect(string.IsNullOrWhiteSpace(path) ? "/" : $"/{path}"));
+}
 MapRootSpa(app, customerAppRoot);
 if (customerAppRoot is null && builder.Configuration.GetValue<bool?>("CloudHost:ExposeStaffWeb") != false)
 {
-    // Staff-only deployments have no customer web at "/": serve a static launcher for the three staff apps.
+    // Keep the staff launcher available alongside the optional guest bundle.
     app.MapGet("/", (HttpContext context) =>
     {
         ApplyNoCacheHeaders(context.Response);
-        return Results.Content(StaffLauncherHtml, "text/html; charset=utf-8");
+        return Results.Content(guestEnabled ? StaffLauncherHtml : StaffLauncherHtml.Replace("<a href=\"/app/customer/\">Khách tại bàn</a>", ""), "text/html; charset=utf-8");
     });
 }
 if (customerAppRoot is null)
 {
-    // Table QR codes printed by Admin Web point here; without customer web, tell phone-camera users to use the app.
+    // QR links printed by Admin Web retain their original path.
     // Static page: no database lookup, and the code is echoed only when it matches the table-code format.
     app.MapGet("/Menu/FromQr", (HttpContext context, string? code) =>
     {
         ApplyNoCacheHeaders(context.Response);
+        if (guestEnabled) return Results.Redirect("/app/customer/?code=" + Uri.EscapeDataString(code ?? ""));
         return Results.Content(TableQrHintHtml(code), "text/html; charset=utf-8");
     });
 }
@@ -434,6 +442,7 @@ a:hover,a:focus{background:#8f1b21}
 <body>
 <main>
 <h1>VietTable</h1>
+<a href="/app/customer/">Khách tại bàn</a>
 <a href="/app/admin/">Admin</a>
 <a href="/app/chef/">Bếp</a>
 <a href="/app/cashier/">Thu ngân</a>

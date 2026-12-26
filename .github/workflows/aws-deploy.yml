@@ -8,15 +8,7 @@ name: AWS deploy
 
 on:
   push:
-    branches: [aws/deploy]
-    paths:
-      - "SelfRestaurant-master/src/**"
-      - "SelfRestaurant-master/sql/**"
-      - "SelfRestaurant-master/Dockerfile.aws"
-      - "SelfRestaurant-master/tests/VietTable.CloudHost.Tests/**"
-      - "SelfRestaurant-master/tests/SelfRestaurant.Backend.ContractTests/**"
-      - "aws/ci/**"
-      - ".github/workflows/aws-deploy.yml"
+    branches: [main]
   workflow_dispatch:
     inputs:
       image_tag:

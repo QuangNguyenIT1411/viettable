@@ -55,9 +55,9 @@ public sealed class OrdersApiClient
 
     public sealed record SessionPaymentState(int DiningSessionId, string Status, int? CheckoutQuoteId, int? PaymentId, bool Ended);
 
-    public async Task RequestPaymentAsync(int sessionId, int customerId, int quoteId, CancellationToken ct)
+    public async Task RequestPaymentAsync(int sessionId, int customerId, int quoteId, CancellationToken ct, int[]? itemIds = null)
     {
-        using var response = await _http.PostAsJsonAsync($"/api/internal/dining-sessions/{sessionId}/payment-request", new { customerId, checkoutQuoteId = quoteId }, ct);
+        using var response = await _http.PostAsJsonAsync($"/api/internal/dining-sessions/{sessionId}/payment-request", new { customerId, checkoutQuoteId = quoteId, itemIds }, ct);
         response.EnsureSuccessStatusCode();
     }
 

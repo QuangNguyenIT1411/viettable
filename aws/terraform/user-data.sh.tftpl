@@ -1,12 +1,27 @@
 #!/bin/bash
-# Boot script for every app instance (Amazon Linux 2023).
+# Boot script for every app instance (Ubuntu 24.04).
 # Installs Docker, writes /usr/local/bin/viettable-run, then starts the app container.
 # Secrets are read at boot with the instance role and written to a root-only env file;
 # they are never in this script, the launch template or the Terraform state.
 set -euo pipefail
 exec > >(tee -a /var/log/viettable-boot.log) 2>&1
 
-dnf install -y docker jq
+# Retry: right after boot DNS can fail for a few seconds ("Could not resolve hostname"),
+# which once left an instance without Docker until the ASG replaced it.
+export DEBIAN_FRONTEND=noninteractive
+for i in $(seq 1 6); do
+  apt-get -o Acquire::Retries=3 update && apt-get -o DPkg::Lock::Timeout=90 install -y --no-install-recommends docker.io jq curl unzip && break
+  sleep 8
+done
+if ! command -v aws >/dev/null; then
+  apt-get -o DPkg::Lock::Timeout=90 install -y --no-install-recommends awscli || snap install aws-cli --classic
+fi
+aws --version
+if ! systemctl is-active --quiet amazon-ssm-agent; then
+  snap list amazon-ssm-agent >/dev/null 2>&1 || snap install amazon-ssm-agent --classic
+  snap start --enable amazon-ssm-agent
+fi
+command -v docker >/dev/null
 systemctl enable --now docker
 
 cat > /usr/local/bin/viettable-run <<'SCRIPT'
@@ -27,7 +42,7 @@ JWT=$(jq -r .MobileJwtSigningKey <<<"$APP")
 DPC=$(jq -r .DataProtectionCertificate <<<"$APP")
 
 # RDS-generated passwords never contain a double quote, so quoting is safe for Npgsql.
-CS="Host=${db_host};Port=5432;Database=${db_name};Username=$DBU;Password=\"$DBP\";SSL Mode=VerifyFull;Root Certificate=/rds-ca/global-bundle.pem"
+CS="Host=${db_host};Port=5432;Database=${db_name};Username=$DBU;Password=\"$DBP\";SSL Mode=VerifyFull;Root Certificate=/rds-ca/global-bundle.pem;Maximum Pool Size=5"
 if [ "$MODE" = migrate ]; then APPLY=true; SEED=Demo; NAME=viettable-migrate; else APPLY=false; SEED=None; NAME=viettable; fi
 
 install -d -m 700 /etc/viettable
@@ -50,7 +65,21 @@ umask 077
   echo "AWS_REGION=$REGION"
   echo "Realtime__Provider=Redis"
   echo "Realtime__Redis__Configuration=${redis_host}:6379,ssl=true,abortConnect=false"
-  echo "Payments__SePay__Enabled=false"
+  # Only accept single-line values from the application secret.
+  jq -er '
+    def value: if type=="string" and length>0 and (test("[\\r\\n]")|not) then . else error("Invalid bank setting") end;
+    (if .BankBin then
+      "Payments__BankTransfer__BankBin="+(.BankBin|value),
+      "Payments__BankTransfer__BankName="+(.BankName|value),
+      "Payments__BankTransfer__AccountNumber="+(.AccountNumber|value),
+      "Payments__BankTransfer__AccountName="+(.AccountName|value)
+    else empty end),
+    (if .SePayWebhookSecret and .BankBin then
+      "Payments__SePay__WebhookSecret="+(.SePayWebhookSecret|value),
+      "Payments__SePay__AccountNumbers="+(.AccountNumber|value),
+      "Payments__SePay__Enabled=true"
+    else "Payments__SePay__Enabled=false" end)
+  ' <<<"$APP"
 } > "$ENVF"
 
 aws ecr get-login-password --region "$REGION" | docker login --username AWS --password-stdin "$${REPO%%/*}"

@@ -1,9 +1,9 @@
 namespace SelfRestaurant.Gateway.Api.Models;
 
 public sealed record MobileOrderItemRequest(int DishId, int Quantity, string? Note = null);
-public sealed record MobileCreateOrderRequest(IReadOnlyList<MobileOrderItemRequest>? Items, string? Note = null);
+public sealed record MobileCreateOrderRequest(IReadOnlyList<MobileOrderItemRequest>? Items, string? Note = null, string? Invite = null);
 public sealed record InternalMobileCreateOrderRequest(int CustomerId, string IdempotencyKey, string RequestHash,
-    IReadOnlyList<MobileOrderItemRequest>? Items, string? Note);
+    IReadOnlyList<MobileOrderItemRequest>? Items, string? Note, string? SharedSessionCode = null);
 public sealed record MobileOrderItemResponse(int ItemId, int DishId, string DishName, int Quantity,
     decimal UnitPrice, decimal LineTotal, string? Note, string Status);
 public sealed record MobileDiningSessionSummaryResponse(int DiningSessionId, string SessionCode, int BranchId,

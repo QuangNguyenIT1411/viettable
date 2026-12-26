@@ -1,10 +1,6 @@
-data "aws_ssm_parameter" "al2023" {
-  name = "/aws/service/ami-amazon-linux-latest/al2023-ami-kernel-default-x86_64"
-}
-
 resource "aws_launch_template" "app" {
   name_prefix   = "${var.project}-app-"
-  image_id      = data.aws_ssm_parameter.al2023.value
+  image_id      = "ami-08db530dfbc390a60" # Canonical 099720109477, Ubuntu 24.04 amd64, Sydney 20261218
   instance_type = var.instance_type
 
   iam_instance_profile {
@@ -41,6 +37,7 @@ resource "aws_launch_template" "app" {
     resource_type = "instance"
     tags          = { Name = "${var.project}-app" }
   }
+
 }
 
 resource "aws_autoscaling_group" "app" {
@@ -54,6 +51,14 @@ resource "aws_autoscaling_group" "app" {
   health_check_type         = "ELB" # replace instances that fail /healthz
   health_check_grace_period = 420   # boot + docker install + image pull
 
+  # Group metrics (free, 1 minute) for the dashboard: instance count during load tests.
+  enabled_metrics = [
+    "GroupDesiredCapacity",
+    "GroupInServiceInstances",
+    "GroupPendingInstances",
+    "GroupTerminatingInstances",
+  ]
+
   launch_template {
     id      = aws_launch_template.app.id
     version = aws_launch_template.app.latest_version
@@ -64,8 +69,9 @@ resource "aws_autoscaling_group" "app" {
   instance_refresh {
     strategy = "Rolling"
     preferences {
-      min_healthy_percentage = 50
-      instance_warmup        = 300
+      min_healthy_percentage = 100
+      max_healthy_percentage = 150
+      instance_warmup        = 60
       auto_rollback          = true
     }
   }

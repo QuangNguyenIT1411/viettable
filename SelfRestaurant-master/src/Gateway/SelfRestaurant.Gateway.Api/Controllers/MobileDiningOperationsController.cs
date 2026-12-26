@@ -2,6 +2,7 @@ using SelfRestaurant.Gateway.Api.Infrastructure;
 using System.IdentityModel.Tokens.Jwt;
 using System.Security.Cryptography;
 using System.Text;
+using Microsoft.AspNetCore.DataProtection;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
@@ -26,6 +27,41 @@ public sealed class MobileDiningOperationsController : ControllerBase
         _hub = hub;
     }
 
+    private sealed record TablePass(int DiningSessionId, string SessionCode, int BranchId, int TableId);
+    public sealed record InviteInput(string Invite);
+
+    private ITimeLimitedDataProtector Passes => HttpContext.RequestServices
+        .GetRequiredService<IDataProtectionProvider>().CreateProtector("VietTable.TableInvite.v1").ToTimeLimitedDataProtector();
+
+    private TablePass? ReadPass(string? token)
+    {
+        if (string.IsNullOrEmpty(token) || token.Length > 2048) return null;
+        try { return JsonSerializer.Deserialize<TablePass>(Passes.Unprotect(token)); }
+        catch (Exception e) when (e is CryptographicException or FormatException or JsonException) { return null; }
+    }
+
+    [HttpPost("dining-sessions/{sessionId:int}/invite")]
+    public async Task<ActionResult<object>> Invite(int sessionId, CancellationToken ct)
+    {
+        if (Actor() is not int actor) return Unauthorized();
+        try
+        {
+            var session = await _orders.GetDiningSessionAsync(sessionId, actor, ct);
+            if (session is null || session.CustomerId != actor || session.EndedAtUtc != null) return Forbid();
+            var pass = new TablePass(sessionId, session.SessionCode, session.BranchId, session.TableId);
+            return Ok(new { invite = Passes.Protect(JsonSerializer.Serialize(pass), TimeSpan.FromHours(3)) });
+        }
+        catch (ApiClientException ex) { return Downstream(ex, "invite_failed"); }
+    }
+
+    [HttpPost("dining-sessions/invitation")]
+    public ActionResult<object> ResolveInvite(InviteInput input)
+    {
+        var pass = ReadPass(input.Invite);
+        if (pass is null) return BadRequest(new { message = "Lời mời không hợp lệ hoặc đã hết hạn." });
+        return Ok(new { pass.DiningSessionId, pass.TableId, pass.BranchId });
+    }
+
     [StaffBranchEvent(StaffEventSource.Mobile, StaffBranchEvents.Orders)]
     [HttpPost("dining-sessions/{sessionId:int}/orders")]
     public async Task<ActionResult<MobileOrderResponse>> CreateOrder(int sessionId, MobileCreateOrderRequest request, CancellationToken ct)
@@ -38,9 +74,13 @@ public sealed class MobileDiningOperationsController : ControllerBase
         var hash = Hash(new { sessionId, Items = items.Select(x => new { x.DishId, x.Quantity, Note = x.Note?.Trim() }), Note = request.Note?.Trim() });
         try
         {
+            var pass = ReadPass(request.Invite);
+            if (request.Invite != null && pass?.DiningSessionId != sessionId)
+                return Error("invalid_invite", "Lời mời đã hết hạn hoặc sai bàn.", 403);
             var result = await _orders.CreateMobileOrderAsync(sessionId,
-                new InternalMobileCreateOrderRequest(actor.Value, $"c{actor}:order:{key.Value}", hash, items, request.Note), ct);
+                new InternalMobileCreateOrderRequest(actor.Value, $"c{actor}:order:{key.Value}", hash, items, request.Note, pass?.SessionCode), ct);
             if (result is null) return Error("order_create_failed", "Không thể tạo đơn gọi món.", 502);
+            if (pass != null) HttpContext.Items["ValidatedDiningBranch"] = pass.BranchId;
             await _hub.Clients.Group(MobileNotificationsHub.CustomerGroup(actor.Value))
                 .SendAsync("orderUpdated", new { result.OrderId, result.DiningSessionId, result.Status }, ct);
             return Ok(result);
